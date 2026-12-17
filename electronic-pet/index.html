@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6d7b8">
+  <meta name="description" content="电子宠物：上传照片或视频，把它放进宠物框里，做动作、换搭配。">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>电子宠物</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23f6d7b8'/%3E%3Ccircle cx='22' cy='26' r='8' fill='%23e36b4f'/%3E%3Ccircle cx='42' cy='26' r='8' fill='%23e36b4f'/%3E%3Ccircle cx='32' cy='40' r='10' fill='%23e36b4f'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-paw" aria-hidden="true">🐾</span>
+        <h1>电子宠物</h1>
+      </div>
+      <button type="button" class="pill" id="openLook">形象</button>
+    </header>
+
+    <main class="stage" id="stage" data-scene="room">
+      <div class="scenery" aria-hidden="true">
+        <div class="sun"></div>
+        <div class="stars"></div>
+        <div class="window"></div>
+        <div class="plant"></div>
+        <div class="petals"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="floor"></div>
+        <div class="rug"></div>
+      </div>
+      <div class="sleep-veil" aria-hidden="true"></div>
+
+      <div class="meters">
+        <div class="meter">
+          <span class="meter-label">心情</span>
+          <div class="meter-track" id="moodMeter" role="meter" aria-label="心情" aria-valuemin="0" aria-valuemax="100" aria-valuenow="68">
+            <div class="meter-fill mood" id="moodFill"></div>
+          </div>
+        </div>
+        <div class="meter">
+          <span class="meter-label">饱腹</span>
+          <div class="meter-track" id="foodMeter" role="meter" aria-label="饱腹" aria-valuemin="0" aria-valuemax="100" aria-valuenow="62">
+            <div class="meter-fill food" id="foodFill"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pet-anchor">
+        <div class="ground-shadow" aria-hidden="true"></div>
+        <div class="pet" id="pet" data-action="idle" data-mode="rig">
+          <div class="bubble" id="bubble" hidden role="status"></div>
+          <div class="actor">
+            <div class="egg" aria-hidden="true"></div>
+            <div class="rig" id="placeholder">
+              <div class="arm back" aria-hidden="true"><span class="forearm"><span class="hand"></span></span></div>
+              <div class="torso">
+                <div class="belly"></div>
+                <div class="clothes-slot" id="clothesSlot" aria-hidden="true"></div>
+                <div class="scarf-slot" id="scarfSlot" data-scarf="none" aria-hidden="true"></div>
+              </div>
+              <div class="neck">
+                <div class="head">
+                  <span class="ear left"></span>
+                  <span class="ear right"></span>
+                  <span class="eye left"><i></i></span>
+                  <span class="eye right"><i></i></span>
+                  <span class="blush left"></span>
+                  <span class="blush right"></span>
+                  <span class="mouth"></span>
+                  <div class="hat-slot" id="hatSlot" data-hat="none" aria-hidden="true"></div>
+                  <div class="glasses-slot" id="glassesSlot" aria-hidden="true"></div>
+                </div>
+              </div>
+              <div class="arm front" aria-hidden="true"><span class="forearm"><span class="hand"></span></span></div>
+            </div>
+            <div class="media-frame portrait" id="portrait" role="img" aria-label="团团的形象" hidden>
+              <div class="media-pose">
+                <img id="petImage" alt="" hidden>
+                <video id="petVideo" loop muted playsinline preload="auto" disablepictureinpicture hidden></video>
+                <div class="lids" aria-hidden="true"><i></i><i></i></div>
+                <div class="chew" aria-hidden="true"></div>
+                <div class="clothes-slot" id="clothesOnPhoto" aria-hidden="true"></div>
+                <div class="glasses-slot" id="glassesOnPhoto" aria-hidden="true"></div>
+                <div class="hat-slot" id="hatOnPhoto" data-hat="none" aria-hidden="true"></div>
+                <div class="look-badge" id="lookBadge" hidden></div>
+                <div class="tap-hint" id="tapHint" hidden>轻点播放</div>
+              </div>
+              <div class="scarf-slot" id="scarfOnPhoto" data-scarf="none" aria-hidden="true"></div>
+              <div class="wave-hand" aria-hidden="true">
+                <span class="palm"></span>
+                <span class="finger"></span>
+                <span class="finger"></span>
+                <span class="finger"></span>
+              </div>
+            </div>
+          </div>
+          <div class="fx-slot" id="fxSlot" aria-hidden="true"></div>
+          <button type="button" class="name-tag" id="nameTag">团团</button>
+        </div>
+      </div>
+
+      <div class="empty-actions" id="emptyActions">
+        <button type="button" id="emptyPhoto">上传照片</button>
+        <button type="button" id="emptyVideo">上传视频</button>
+        <p>照片或视频都会放进这只宠物里</p>
+      </div>
+
+      <div class="segment" id="segment" hidden role="group" aria-label="当前形象"></div>
+    </main>
+
+    <footer class="dock">
+      <div class="actions" id="actions">
+        <button type="button" data-action="idle" aria-pressed="true"><span aria-hidden="true">🙂</span>待机</button>
+        <button type="button" data-action="eat" aria-pressed="false"><span aria-hidden="true">🍚</span>吃饭</button>
+        <button type="button" data-action="play" aria-pressed="false"><span aria-hidden="true">🎾</span>玩耍</button>
+        <button type="button" data-action="sleep" aria-pressed="false"><span aria-hidden="true">😴</span>睡觉</button>
+        <button type="button" data-action="jump" aria-pressed="false"><span aria-hidden="true">⤴️</span>跳跃</button>
+        <button type="button" data-action="greet" aria-pressed="false"><span aria-hidden="true">👋</span>打招呼</button>
+      </div>
+      <button type="button" class="outfit-toggle" id="openOutfit" aria-expanded="false" aria-controls="outfitSheet">搭配</button>
+    </footer>
+
+    <div class="backdrop" id="backdrop" hidden></div>
+    <aside class="outfit-sheet" id="outfitSheet" aria-label="搭配">
+      <div class="sheet-head">
+        <h2>搭配</h2>
+        <button type="button" class="icon-x" id="closeOutfit" aria-label="关闭搭配">×</button>
+      </div>
+      <div id="outfitGroups"></div>
+      <button type="button" class="clear-btn" id="clearOutfit">清除搭配</button>
+    </aside>
+  </div>
+
+  <div class="modal" id="lookModal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="lookTitle">
+      <div class="sheet-head">
+        <h2 id="lookTitle">形象</h2>
+        <button type="button" class="icon-x" id="closeLook" aria-label="关闭">×</button>
+      </div>
+      <p class="honest">照片和视频会直接放进框里，不会被重画成另一个角色。默认形象的头、眼、嘴和手会各自做动作。上传的画面拆不开五官，所以闭眼、咀嚼和挥手是叠在原图上的。</p>
+      <div class="upload-grid">
+        <button type="button" id="pickPhoto"><span aria-hidden="true">📷</span>上传照片</button>
+        <button type="button" id="pickVideo"><span aria-hidden="true">🎬</span>上传视频</button>
+      </div>
+      <p class="media-status" id="mediaStatus"></p>
+      <div class="segment in-modal" id="lookChoices" role="group" aria-label="选用哪一个形象"></div>
+      <button type="button" class="wide-btn" id="captureFrame">把当前画面截成定格</button>
+      <div class="remove-row">
+        <button type="button" id="removePhoto">移除照片</button>
+        <button type="button" id="removeVideo">移除视频</button>
+        <button type="button" id="removeFrame">移除定格</button>
+      </div>
+    </div>
+  </div>
+
+  <input id="photoInput" type="file" accept="image/*" hidden>
+  <input id="videoInput" type="file" accept="video/*" hidden>
+  <noscript><p class="noscript">打开 JavaScript 才能养这只电子宠物。</p></noscript>
+  <script src="app.js"></script>
+</body>
+</html>

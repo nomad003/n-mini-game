@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>脊线坦克</title>
+    <style>
+      #boot { position: fixed; inset: 0; display: grid; place-content: center; gap: 8px; text-align: center; background: #b7e7fb; color: #243044; font-family: "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif; z-index: 20; }
+      #boot.hidden { display: none; }
+      #boot h1 { margin: 0; font-size: 64px; }
+      #boot p { margin: 0; font-weight: 700; }
+      #boot.failed { background: #243044; color: #fff; }
+    </style>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect fill='%23141810' width='64' height='64'/%3E%3Crect x='8' y='30' width='48' height='16' fill='%23c4a15a'/%3E%3Crect x='22' y='18' width='18' height='14' fill='%23e0a23a'/%3E%3Crect x='38' y='22' width='20' height='4' fill='%23f2e6c8'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <div id="boot">
+      <p>原创</p>
+      <h1>脊线坦克</h1>
+      <p id="boot-msg">正在启动…</p>
+    </div>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

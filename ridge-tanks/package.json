@@ -1,0 +1,21 @@
+{
+  "name": "ridge-tanks",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "check": "esbuild src/armor.check.ts src/combat.check.ts src/keys.check.ts src/lobby.check.ts src/drive.check.ts src/practice.check.ts --bundle --platform=node --format=esm --outdir=node_modules/.checks && node node_modules/.checks/armor.check.js && node node_modules/.checks/combat.check.js && node node_modules/.checks/keys.check.js && node node_modules/.checks/lobby.check.js && node node_modules/.checks/drive.check.js && node node_modules/.checks/practice.check.js"
+  },
+  "dependencies": {
+    "three": "0.172.0",
+    "trystero": "^0.27.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.172.0",
+    "typescript": "5.7.3",
+    "vite": "6.0.11"
+  }
+}
