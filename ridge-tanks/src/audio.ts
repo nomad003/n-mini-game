@@ -176,6 +176,18 @@ export function playCoverHit(): void {
   burst(0.09, 0.07, 480);
 }
 
+export function closeAudio(): void {
+  try { engineOsc?.stop(); } catch { /* already stopped */ }
+  const closing = ctx;
+  ctx = null;
+  noise = null;
+  masterGain = null;
+  engineGain = null;
+  engineOsc = null;
+  engineReady = false;
+  if (closing) void closing.close();
+}
+
 export function playCoverBreak(): void {
   tone(80, 0.24, "sawtooth", 0.05, 36);
   burst(0.28, 0.14, 200);

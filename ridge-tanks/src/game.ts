@@ -27,7 +27,8 @@ import {
   type NetPose,
 } from "./net";
 import { World } from "./world";
-import { isMuted, playBlock, playBounce, playCoverBreak, playCoverHit, playDeath, playFire, playPen, playReady, setEngine, toggleMuted, unlockAudio } from "./audio";
+import { closeAudio, isMuted, playBlock, playBounce, playCoverBreak, playCoverHit, playDeath, playFire, playPen, playReady, setEngine, toggleMuted, unlockAudio } from "./audio";
+import { Subscriptions, browserStore, currentTuning, deadline, hostLib, hostLog, matchScore, previewResult, publishResult, pulseHaptic } from "./platform";
 
 interface RayHit {
   distance: number;
@@ -128,13 +129,15 @@ export class Game {
   private suppressFire = false;
   private suppressUntil = 0;
   private readonly reducedMotion: boolean;
+  private readonly stops = new Subscriptions();
+  private disposed = false;
 
   constructor(private readonly app: HTMLElement) {
     const canvas = document.createElement("canvas");
     canvas.tabIndex = 0;
     this.app.appendChild(canvas);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    canvas.addEventListener("webglcontextlost", (event) => {
+    this.listen(canvas, "webglcontextlost", (event) => {
       event.preventDefault();
       const boot = document.querySelector<HTMLElement>("#boot");
       const msg = document.querySelector<HTMLElement>("#boot-msg");
@@ -142,8 +145,7 @@ export class Game {
       boot?.classList.remove("hidden");
       if (msg) msg.textContent = "画面中断了。请刷新页面再开一局。";
     });
-    const touchDevice = window.matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, touchDevice ? 1.5 : 1.75));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -197,10 +199,43 @@ export class Game {
       saveAutoAim(on);
       this.hud.setAutoAim(on);
     });
+    const touchDevice = window.matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0;
     if (touchDevice) this.hud.setTouchMode(true);
     this.hud.showMenu();
     void this.prepareNet();
     this.renderer.setAnimationLoop(() => this.frame());
+  }
+
+  /** Drop every listener, GPU resource, and DOM node this instance created. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.renderer.setAnimationLoop(null);
+    this.stops.dispose();
+    this.releasePointer();
+    this.releaseKeySink();
+    this.keySink?.remove();
+    this.keySink = null;
+    try { this.room?.close(); } catch (err) { hostLog(err); }
+    this.room = null;
+    this.clearMatch();
+    this.scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      mesh.geometry?.dispose();
+      const material = mesh.material;
+      if (Array.isArray(material)) for (const item of material) item.dispose();
+      else material?.dispose();
+    });
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+    this.hud.dispose();
+    closeAudio();
+    this.app.replaceChildren();
+  }
+
+  private listen(target: EventTarget, type: string, fn: (event: Event) => void, options?: boolean | AddEventListenerOptions): void {
+    target.addEventListener(type, fn, options);
+    this.stops.add(() => target.removeEventListener(type, fn, options));
   }
 
   private addLights(): void {
@@ -254,69 +289,79 @@ export class Game {
       if (code) this.keys.delete(code);
       if (event.code && event.code !== code) this.keys.delete(event.code);
     };
-    window.addEventListener("keydown", onKeyDown, true);
-    window.addEventListener("keyup", onKeyUp, true);
-    window.addEventListener("focus", () => {
+    this.listen(window, "keydown", onKeyDown as EventListener, true);
+    this.listen(window, "keyup", onKeyUp as EventListener, true);
+    this.listen(window, "focus", () => {
       this.grabKeys();
       this.hud.setFocusHint(false);
     });
-    document.addEventListener("focusin", () => this.grabKeys());
-    document.addEventListener("pointerlockchange", () => {
+    this.listen(document, "focusin", () => this.grabKeys());
+    this.listen(document, "pointerlockchange", () => {
       if (document.pointerLockElement === canvas) this.lockHeldKeys();
       else this.unlockHeldKeys();
     });
-    window.addEventListener("mousedown", (event) => {
-      if (event.button === 1 && (this.phase === "play" || this.phase === "paused")) {
-        event.preventDefault();
+    this.listen(window, "mousedown", (event) => {
+      const mouse = event as MouseEvent;
+      if (mouse.button === 1 && (this.phase === "play" || this.phase === "paused")) {
+        mouse.preventDefault();
         this.toggleOverhead();
       }
-      if (event.button === 2 && this.phase === "play") this.zoomHold = true;
+      if (mouse.button === 2 && this.phase === "play") this.zoomHold = true;
     });
-    window.addEventListener("auxclick", (event) => {
-      if (event.button === 1) event.preventDefault();
+    this.listen(window, "auxclick", (event) => {
+      if ((event as MouseEvent).button === 1) event.preventDefault();
     });
-    window.addEventListener("mouseup", (event) => {
-      if (event.button === 2) this.zoomHold = false;
+    this.listen(window, "mouseup", (event) => {
+      if ((event as MouseEvent).button === 2) this.zoomHold = false;
     });
-    canvas.addEventListener("wheel", (event) => {
+    this.listen(canvas, "wheel", (event) => {
       if (this.phase !== "play") return;
       event.preventDefault();
+      const wheel = event as WheelEvent;
       if (this.overhead) {
-        const factor = event.deltaY > 0 ? 1.12 : 0.9;
+        const factor = wheel.deltaY > 0 ? 1.12 : 0.9;
         this.overheadZoom = clamp(this.overheadZoom * factor, 0.55, 1.45);
         return;
       }
-      this.zoomLatched = event.deltaY < 0;
+      this.zoomLatched = wheel.deltaY < 0;
     }, { passive: false });
-    window.addEventListener("blur", () => {
+    this.listen(window, "blur", () => {
       this.keys.clear();
       if (this.phase === "play") this.hud.setFocusHint(true);
     });
-    document.addEventListener("visibilitychange", () => {
+    this.listen(document, "visibilitychange", () => {
       if (document.hidden && this.phase === "play") this.pause();
     });
-    window.addEventListener("touchstart", () => {
+    this.listen(window, "touchstart", () => {
       unlockAudio();
       this.hud.setTouchMode(true);
     }, { passive: true });
-    window.addEventListener("pointerdown", () => unlockAudio(), { passive: true });
+    this.listen(window, "touchmove", (event) => {
+      if (this.phase === "play") event.preventDefault();
+    }, { passive: false });
+    this.listen(window, "gesturestart", (event) => event.preventDefault());
+    this.listen(window, "pointerdown", () => unlockAudio(), { passive: true });
     const fit = () => this.fitViewport();
-    window.addEventListener("resize", fit);
-    window.visualViewport?.addEventListener("resize", fit);
-    window.visualViewport?.addEventListener("scroll", fit);
-    window.addEventListener("mousemove", (event) => {
-      this.pointerX = event.clientX;
-      this.pointerY = event.clientY;
+    this.listen(window, "resize", fit);
+    if (window.visualViewport) {
+      this.listen(window.visualViewport, "resize", fit);
+      this.listen(window.visualViewport, "scroll", fit);
+    }
+    this.listen(window, "mousemove", (event) => {
+      const mouse = event as MouseEvent;
+      this.pointerX = mouse.clientX;
+      this.pointerY = mouse.clientY;
       this.pointerSeen = true;
       if (this.phase !== "play" || this.overhead) return;
-      if (document.pointerLockElement === canvas || (event.buttons & 2) !== 0) {
-        this.mouseX += event.movementX;
-        this.mouseY += event.movementY;
+      if (document.pointerLockElement === canvas || (mouse.buttons & 2) !== 0) {
+        this.mouseX += mouse.movementX;
+        this.mouseY += mouse.movementY;
       }
     });
-    window.addEventListener("contextmenu", (event) => event.preventDefault());
-    canvas.addEventListener("pointerdown", (event) => {
-      if (event.pointerType !== "mouse" || event.button !== 0) return;
+    this.listen(window, "contextmenu", (event) => event.preventDefault());
+    this.listen(canvas, "pointerdown", (event) => {
+      const pointer = event as PointerEvent;
+      if (pointer.pointerType !== "mouse" || pointer.button !== 0) return;
       unlockAudio();
       if (this.phase === "paused") {
         this.resume();
@@ -367,6 +412,7 @@ export class Game {
   }
 
   private frame(): void {
+    if (this.disposed) return;
     const dt = Math.min(this.clock.getDelta(), 0.05);
     this.updatePresentation(dt);
     if (this.phase === "menu") {
@@ -542,6 +588,11 @@ export class Game {
     const player = new Tank(TANKS[id], "player");
     this.scene.add(player.root);
     player.spawn(0, -40, 0);
+    const tuning = currentTuning();
+    player.maxHp = Math.max(1, Math.round(player.def.hp * tuning.playerHp));
+    player.hp = player.maxHp;
+    player.speedScale = tuning.moveSpeed;
+    player.reloadScale = tuning.reload;
     this.player = player;
     this.mode = "bot";
     const roster = botRoster(id, this.hud.enemyCount);
@@ -850,15 +901,27 @@ export class Game {
           : this.result === "loss"
             ? `你的${self.role}「${self.name}」已被击毁`
             : "双方同时被击毁";
-    this.hud.showEnd(this.result, sub, [
+    const seconds = Math.max(0, Math.round(MATCH_SECONDS - this.matchLeft));
+    const score = matchScore({ kills: this.kills, dealt: this.stats.dealt, seconds, result: this.result });
+    const next = { score, kills: this.kills, seconds };
+    const store = browserStore();
+    const local = previewResult(store, next);
+    const rows: Array<[string, string]> = [
+      ["得分", String(score)],
       ["击毁", `${this.kills}/${KILL_GOAL}`],
-      ["用时", `${Math.max(0, Math.round(MATCH_SECONDS - this.matchLeft))} 秒`],
-      ["造成伤害", String(this.stats.dealt)],
-      ["承受伤害", String(this.stats.taken)],
+      ["用时", `${seconds} 秒`],
+      ["最高", String(local.best.score)],
+      ["排名", `第 ${local.rank} 名`],
       ["击穿", String(this.stats.pen)],
       ["跳弹", String(this.stats.bounce)],
-      ["未击穿", String(this.stats.block)],
-    ]);
+    ];
+    this.hud.showEnd(this.result, sub, rows, undefined, local.lines);
+    const shown = this.result;
+    void deadline(publishResult(hostLib(), store, next), 500, local).then((remote) => {
+      if (this.disposed || this.phase !== "end" || this.result !== shown) return;
+      const ranked = remote.rank == null ? rows : rows.map(([key, value]) => (key === "最高" ? [key, String(remote.best.score)] : key === "排名" ? [key, `第 ${remote.rank} 名`] : [key, value])) as Array<[string, string]>;
+      this.hud.showEnd(shown, sub, ranked, undefined, remote.lines);
+    });
   }
 
   private checkEnd(): void {
@@ -898,7 +961,10 @@ export class Game {
     this.shells.push(shell);
     this.sparks.muzzle(_muzzle, _shot, tank.team === "player" ? 0xffc14a : 0xff5a36);
     playFire(tank.def.caliber >= 110);
-    if (tank.team === "player") this.addKick(0, 0.04 + tank.def.caliber / 3200);
+    if (tank.team === "player") {
+      pulseHaptic("fire");
+      this.addKick(0, 0.04 + tank.def.caliber / 3200);
+    }
     return shell;
   }
 
@@ -1065,7 +1131,7 @@ export class Game {
       this.hud.flashCallout("out", banner, detail, lethal ? "pen" : result.outcome);
       if (lethal) {
         this.hud.pulseVignette(0.9);
-        this.addKick(0.05, 0.16);
+        this.addKick(0.08, 0.22);
         this.sparks.burst(hit.point.clone(), 0xffe14a, 32, 13, 1);
       } else if (result.outcome === "pen") this.hud.pulseVignette(0.28);
     } else if (tank.team === "player") {
@@ -1079,6 +1145,10 @@ export class Game {
       }
     }
 
+    const killing = result.damage > 0 && tank.hp - result.damage <= 0;
+    if (killing) pulseHaptic("destroy");
+    else if (result.outcome === "pen") pulseHaptic(tank.team === "player" ? "hurt" : "hit");
+    else if (result.outcome === "bounce") pulseHaptic("bounce");
     if (result.outcome === "pen") {
       playPen();
       this.sparks.stamp(hit.point, "pen");
@@ -1127,7 +1197,7 @@ export class Game {
     if (!player) return;
     const foes = this.opponents();
     if (this.mode === "bot" && foes.length === 0) return;
-    this.hud.setPlayer(player.displayName, player.hp, player.def.hp, player.reload, player.def.reload, player.speed);
+    this.hud.setPlayer(player.displayName, player.hp, player.maxHp, player.reload, player.def.reload * player.reloadScale, player.speed);
     this.hud.setWorldBars(
       foes.map((enemy) => {
         const bar = this.project(enemy.position.x, enemy.position.y + 3.2, enemy.position.z);
@@ -1142,7 +1212,7 @@ export class Game {
       }),
     );
     this.hud.setRoster([
-      { name: player.displayName, hp: player.hp, max: player.def.hp, alive: player.alive, self: true },
+      { name: player.displayName, hp: player.hp, max: player.maxHp, alive: player.alive, self: true },
       ...foes.map((enemy) => ({ name: enemy.displayName, hp: enemy.hp, max: enemy.def.hp, alive: enemy.alive })),
     ]);
     this.hud.setReadout(this.readout(player));

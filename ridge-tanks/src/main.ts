@@ -1,28 +1,15 @@
 import "./style.css";
-import { Game } from "./game";
+import { installHost, scheduleAutoStart } from "./host";
 
 const boot = document.querySelector<HTMLElement>("#boot");
 const bootMsg = document.querySelector<HTMLElement>("#boot-msg");
+const app = document.querySelector<HTMLElement>("#app");
 
-function failBoot(text: string): void {
+if (!app) {
   boot?.classList.add("failed");
   boot?.classList.remove("hidden");
-  if (bootMsg) bootMsg.textContent = text;
+  if (bootMsg) bootMsg.textContent = "画面启动失败。请用手机或电脑上的 Chrome，打开硬件加速后再刷新。";
+} else {
+  installHost(app);
+  scheduleAutoStart();
 }
-
-try {
-  const app = document.querySelector<HTMLElement>("#app");
-  if (!app) throw new Error("找不到游戏容器");
-  const canvas = document.createElement("canvas");
-  const gl = canvas.getContext("webgl2") ?? canvas.getContext("webgl");
-  if (!gl) throw new Error("no-webgl");
-  new Game(app);
-  boot?.classList.add("hidden");
-} catch {
-  failBoot("画面启动失败。请用手机或电脑上的 Chrome，打开硬件加速后再刷新。");
-}
-
-window.addEventListener("error", () => {
-  if (!boot?.classList.contains("hidden")) return;
-  failBoot("游戏中断了。请刷新页面再开一局。");
-});

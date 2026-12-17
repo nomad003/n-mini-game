@@ -67,10 +67,14 @@ export class Tank {
   private leanRoll = 0;
   private readonly wheels: THREE.Object3D[] = [];
   private disposed = false;
+  maxHp: number;
+  speedScale = 1;
+  reloadScale = 1;
 
   constructor(def: TankDef, team: TeamId) {
     this.def = def;
     this.team = team;
+    this.maxHp = def.hp;
     this.hp = def.hp;
     this.bloom = def.accuracy;
     this.root.matrixAutoUpdate = false;
@@ -94,7 +98,7 @@ export class Tank {
     this.leanPitch = 0;
     this.leanRoll = 0;
     this.velocity.set(0, 0, 0);
-    this.hp = this.def.hp;
+    this.hp = this.maxHp;
     this.alive = true;
     this.reload = 0;
     this.bloom = this.def.accuracy;
@@ -115,14 +119,16 @@ export class Tank {
       const throttle = clamp(throttleIn, -1, 1);
       const steer = clamp(steerIn, -1, 1);
       const prevSpeed = this.speed;
-      let targetSpeed = throttle >= 0 ? throttle * this.def.topSpeed : throttle * this.def.reverseSpeed;
+      const topSpeed = this.def.topSpeed * this.speedScale;
+      const reverseSpeed = this.def.reverseSpeed * this.speedScale;
+      let targetSpeed = throttle >= 0 ? throttle * topSpeed : throttle * reverseSpeed;
       const aheadX = this.position.x + Math.sin(this.hullYaw);
       const aheadZ = this.position.z + Math.cos(this.hullYaw);
       const slope = terrainHeight(aheadX, aheadZ) - terrainHeight(this.position.x, this.position.z);
       if (targetSpeed > 0 && slope > 0) targetSpeed *= Math.max(0.45, 1 - slope * 1.1);
       if (targetSpeed < 0 && slope < 0) targetSpeed *= Math.max(0.6, 1 - Math.abs(slope) * 0.5);
       const braking = throttle === 0 || (throttle !== 0 && Math.sign(throttle) !== Math.sign(this.speed) && Math.abs(this.speed) > 0.2);
-      const speedRatio = Math.min(1, Math.abs(this.speed) / Math.max(0.5, this.def.topSpeed));
+      const speedRatio = Math.min(1, Math.abs(this.speed) / Math.max(0.5, topSpeed));
       const traction = braking ? 1 : 1.1 - 0.34 * speedRatio;
       const rate = (braking ? this.def.brake : this.def.accel * traction);
       this.speed += clamp(targetSpeed - this.speed, -rate * dt, rate * dt);
@@ -234,7 +240,7 @@ export class Tank {
     }
 
     if (!this.alive || !fire || this.reload > 0 || this.outOfArc) return false;
-    this.reload = this.def.reload;
+    this.reload = this.def.reload * this.reloadScale;
     this.recoil = 1;
     this.leanPitch -= 0.014;
     this.bloom = Math.min(1.2, this.bloom + 0.22);
@@ -253,7 +259,7 @@ export class Tank {
     this.gunPivot.position.z = this.def.turret.l / 2 - 0.12 - this.recoil * (0.24 + this.def.caliber / 700);
     this.root.updateMatrixWorld(true);
     if (!this.alive || !fire || this.reload > 0 || this.outOfArc) return false;
-    this.reload = this.def.reload;
+    this.reload = this.def.reload * this.reloadScale;
     this.recoil = 1;
     this.leanPitch -= 0.014;
     this.bloom = Math.min(1.2, this.bloom + 0.22);

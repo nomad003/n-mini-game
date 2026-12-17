@@ -1,4 +1,4 @@
-import { BOT_SPOTS, ENEMY_DEFAULT, botRoster, readEnemyCount } from "./practice";
+import { BOT_SPOTS, ENEMY_DEFAULT, botRoster, readEnemyCount, resolveEnemyCount } from "./practice";
 import { circleBlocked } from "./terrain";
 
 function assert(cond: boolean, msg: string): void {
@@ -10,6 +10,8 @@ assert(readEnemyCount(null) === 1, "missing storage is one enemy");
 assert(readEnemyCount("") === 1, "blank storage is one enemy");
 assert(readEnemyCount("0") === 1 && readEnemyCount("8") === 1, "counts outside 1–7 fall back to one");
 assert(readEnemyCount("3") === 3 && readEnemyCount("7") === 7, "a saved count from 1 to 7 is kept");
+assert(resolveEnemyCount(null, 4) === 4 && resolveEnemyCount("", 5) === 5, "a configured default is used when nothing is saved");
+assert(resolveEnemyCount("2", 4) === 2, "a saved count beats the configured default");
 assert(botRoster("medium", 1).length === 1, "one slot stays one slot");
 assert(botRoster("heavy", 7).length === 7, "seven is the match cap besides the player");
 assert(BOT_SPOTS.length === 7, "there is one pad per enemy slot");

@@ -1,6 +1,8 @@
 import type { HitOutcome } from "./armor";
 import { CLASS_ORDER, TANKS, type TankClassId, type TeamId } from "./defs";
 import type { DriveStyle } from "./drive";
+import { ASTROCADE } from "./flags";
+import { currentTuning } from "./platform";
 import { loadEnemyCount, readEnemyCount, saveEnemyCount } from "./practice";
 import { OBSTACLES, isCoverDown, obstacleBounds } from "./terrain";
 
@@ -80,7 +82,7 @@ export class Hud {
   readonly touch = { throttle: 0, steer: 0, fire: false, lookX: 0, lookY: 0 };
   /** Screen-space aim from the right-side drag. Up is negative y. */
   readonly aimStick = { x: 0, y: 0, active: false };
-  enemyCount = loadEnemyCount();
+  enemyCount = loadEnemyCount(currentTuning().enemyCount);
 
   constructor() {
     this.root = document.createElement("div");
@@ -176,9 +178,10 @@ export class Hud {
           <h2 id="end-title"></h2>
           <p id="end-sub"></p>
           <dl id="end-stats"></dl>
+          <ol id="end-board"></ol>
           <div class="end-actions">
             <button id="retry" class="start" type="button">再来一局</button>
-            <button id="back" class="ghost" type="button">返回选车</button>
+            <button id="back" class="ghost" type="button">换车</button>
           </div>
         </div>
       </section>
@@ -188,6 +191,15 @@ export class Hud {
     this.buildCards();
     this.bind();
     this.paintEnemyCount();
+    if (ASTROCADE) {
+      this.byId("online-toggle").classList.add("hidden");
+      this.byId("online").classList.add("hidden");
+    }
+  }
+
+  dispose(): void {
+    this.clearFloaters();
+    this.root.remove();
   }
 
   onStart(handler: (id: TankClassId) => void): void {
@@ -318,6 +330,7 @@ export class Hud {
     el.className = kind;
     el.style.opacity = "1";
     this.bannerLife = 0.72;
+    this.byId("crosshair").classList.add("hit");
   }
 
   setTouchMode(on: boolean): void {
@@ -391,7 +404,7 @@ export class Hud {
     this.renderCallouts();
   }
 
-  showEnd(result: MatchResult, sub: string, rows: Array<[string, string]>, titleOverride?: string): void {
+  showEnd(result: MatchResult, sub: string, rows: Array<[string, string]>, titleOverride?: string, board: string[] = []): void {
     this.root.classList.remove("in-menu");
     this.byId("end").classList.remove("hidden");
     const title = titleOverride ?? (result === "win" ? "胜利" : result === "loss" ? "战败" : "同归于尽");
@@ -400,8 +413,11 @@ export class Hud {
     this.byId("end-sub").textContent = sub;
     const stats = this.byId("end-stats");
     stats.innerHTML = rows
-      .map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`)
+      .map(([k, v]) => `<div><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`)
       .join("");
+    const list = this.byId("end-board");
+    list.innerHTML = board.map((line) => `<li>${escapeHtml(line)}</li>`).join("");
+    list.classList.toggle("hidden", board.length === 0);
   }
 
   setPaused(paused: boolean): void {
@@ -606,6 +622,7 @@ export class Hud {
       this.bannerLife = Math.max(0, this.bannerLife - dt);
       this.byId("hit-banner").style.opacity = Math.min(1, this.bannerLife / 0.25).toFixed(3);
     }
+    this.byId("crosshair").classList.toggle("hit", this.bannerLife > 0);
 
     for (let i = this.floaters.length - 1; i >= 0; i--) {
       const floater = this.floaters[i];
@@ -672,6 +689,7 @@ export class Hud {
   }
 
   private revealOnline(): void {
+    if (ASTROCADE) return;
     this.byId("online").classList.remove("hidden");
     this.byId("online-toggle").textContent = "收起";
   }
@@ -827,7 +845,7 @@ export class Hud {
     const roster = this.byId("roster").getBoundingClientRect();
     if (hit(mute, x, y, 6) || hit(roster, x, y, 0)) return "pass";
     if (hit(zones.stick, x, y, 24)) return "stick";
-    if (hit(zones.fire, x, y, 12)) return "fire";
+    if (hit(zones.fire, x, y, 22)) return "fire";
     if (hit(zones.zoom, x, y, 10)) return "zoom";
     if (hit(zones.pause, x, y, 8)) return "pause";
     if (hit(zones.view, x, y, 8)) return "view";

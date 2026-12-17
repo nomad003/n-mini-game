@@ -6,18 +6,28 @@ export const ENEMY_DEFAULT = 1;
 
 const COUNT_KEY = "ridge-enemy-count";
 
-/** Saved choice wins. A first visit, or anything outside 1–7, is one enemy. */
-export function readEnemyCount(stored: string | null): number {
+/** Saved choice wins. A first visit, or anything outside 1–7, uses the fallback (1 unless configured). */
+export function readEnemyCount(stored: string | null, fallback = ENEMY_DEFAULT): number {
   const count = Number(stored);
-  if (!Number.isInteger(count) || count < ENEMY_MIN || count > ENEMY_MAX) return ENEMY_DEFAULT;
+  if (!Number.isInteger(count) || count < ENEMY_MIN || count > ENEMY_MAX) {
+    const next = Math.round(fallback);
+    if (!Number.isInteger(next) || next < ENEMY_MIN || next > ENEMY_MAX) return ENEMY_DEFAULT;
+    return next;
+  }
   return count;
 }
 
-export function loadEnemyCount(): number {
+/** A saved count wins. An empty save uses `configured`, which gameConfig can set. */
+export function resolveEnemyCount(stored: string | null, configured = ENEMY_DEFAULT): number {
+  if (stored == null || stored === "") return readEnemyCount(String(configured), configured);
+  return readEnemyCount(stored, configured);
+}
+
+export function loadEnemyCount(configured = ENEMY_DEFAULT): number {
   try {
-    return readEnemyCount(localStorage.getItem(COUNT_KEY));
+    return resolveEnemyCount(localStorage.getItem(COUNT_KEY), configured);
   } catch {
-    return ENEMY_DEFAULT;
+    return readEnemyCount(String(configured), configured);
   }
 }
 

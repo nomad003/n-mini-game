@@ -13,6 +13,8 @@
 
   然后打开终端里显示的本地地址（一般是 http://127.0.0.1:5173）。
 
+  Astrocade 单文件版本：`npm run build:astrocade`，输出 `dist/astrocade.html` 和 `dist/astrocade-config.json`。
+
 - [`electronic-pet/`](electronic-pet/) — 电子宠物：纯前端 HTML/CSS/JS 网页应用，支持上传照片/视频作为宠物形象，可以点它做动作（待机、吃饭、玩耍、睡觉、跳跃、打招呼）并给它搭配帽子、眼镜、围巾、衣服和场景。
 
   ```bash

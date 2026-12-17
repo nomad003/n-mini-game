@@ -24,7 +24,13 @@ html, body, #app {
   -webkit-tap-highlight-color: transparent;
 }
 
-html, body { position: relative; min-height: 100%; }
+html, body {
+  position: relative;
+  min-height: 100%;
+  touch-action: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
 
 #app canvas {
   display: block;
@@ -351,6 +357,8 @@ kbd {
 .crosshair.out-of-arc .ring { border-color: #e07060; }
 .crosshair.out-of-arc .dot { background: #e07060; }
 
+.crosshair.hit .tick,
+.crosshair.hit .dot { background: #ffe14a; }
 .crosshair .tick { background: rgba(242, 230, 200, 0.9); }
 .crosshair .tick.up { width: 2px; height: 8px; transform: translate(-1px, -28px); }
 .crosshair .tick.down { width: 2px; height: 8px; transform: translate(-1px, 20px); }
@@ -769,7 +777,15 @@ kbd {
 #end-stats dt { color: var(--muted); }
 #end-stats dd { margin: 0; }
 
-.end-actions { display: flex; gap: 10px; }
+.end-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+#end-board {
+  margin: 0 0 12px;
+  padding-left: 0;
+  list-style: none;
+  color: #3d4c5c;
+  font-weight: 700;
+}
+#end-board.hidden { display: none; }
 
 #ui.touch-ui #touch,
 #ui.touch-ui #stick,
@@ -790,19 +806,20 @@ kbd {
 }
 .stick {
   position: absolute;
-  left: 16px;
-  bottom: 18px;
-  width: 132px;
-  height: 132px;
+  left: max(16px, env(safe-area-inset-left));
+  bottom: max(20px, env(safe-area-inset-bottom));
+  width: 148px;
+  height: 148px;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.55);
   border: 3px solid #243044;
   touch-action: none;
 }
+.stick:active { background: rgba(255, 255, 255, 0.82); }
 .nub {
   position: absolute;
-  left: 42px;
-  top: 42px;
+  left: 50px;
+  top: 50px;
   width: 48px;
   height: 48px;
   border-radius: 50%;
@@ -822,33 +839,34 @@ kbd {
   box-shadow: 0 4px 0 #243044;
 }
 .touch-btn.fire {
-  right: 18px;
-  bottom: 22px;
-  width: 92px;
-  height: 92px;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(24px, env(safe-area-inset-bottom));
+  width: 104px;
+  height: 104px;
   background: #ff5d73;
   color: #fff;
   font-size: 20px;
 }
 .touch-btn.zoom {
-  right: 118px;
-  bottom: 36px;
-  width: 68px;
-  height: 68px;
+  right: max(132px, calc(env(safe-area-inset-right) + 116px));
+  bottom: max(42px, calc(env(safe-area-inset-bottom) + 18px));
+  width: 72px;
+  height: 72px;
   font-size: 15px;
 }
 .touch-btn.zoom.on { background: #3ecf8e; color: #143024; }
+.touch-btn:active { transform: translateY(2px); filter: brightness(0.92); }
 .touch-btn.mini {
-  top: 8px;
-  right: 108px;
+  top: max(8px, env(safe-area-inset-top));
+  right: max(108px, calc(env(safe-area-inset-right) + 100px));
   width: 56px;
   height: 40px;
   border-radius: 999px;
   font-size: 13px;
 }
 .touch-btn.view {
-  top: 8px;
-  right: 172px;
+  top: max(8px, env(safe-area-inset-top));
+  right: max(172px, calc(env(safe-area-inset-right) + 164px));
 }
 .touch-btn.view.on { background: #3ecf8e; color: #143024; }
 

@@ -6,8 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:astrocade": "node scripts/build-astrocade.mjs",
     "preview": "vite preview",
-    "check": "esbuild src/armor.check.ts src/combat.check.ts src/keys.check.ts src/lobby.check.ts src/drive.check.ts src/practice.check.ts --bundle --platform=node --format=esm --outdir=node_modules/.checks && node node_modules/.checks/armor.check.js && node node_modules/.checks/combat.check.js && node node_modules/.checks/keys.check.js && node node_modules/.checks/lobby.check.js && node node_modules/.checks/drive.check.js && node node_modules/.checks/practice.check.js"
+    "check": "esbuild src/armor.check.ts src/combat.check.ts src/keys.check.ts src/lobby.check.ts src/drive.check.ts src/practice.check.ts src/platform.check.ts --bundle --platform=node --format=esm --outdir=node_modules/.checks && node node_modules/.checks/armor.check.js && node node_modules/.checks/combat.check.js && node node_modules/.checks/keys.check.js && node node_modules/.checks/lobby.check.js && node node_modules/.checks/drive.check.js && node node_modules/.checks/practice.check.js && node node_modules/.checks/platform.check.js"
   },
   "dependencies": {
     "three": "0.172.0",
