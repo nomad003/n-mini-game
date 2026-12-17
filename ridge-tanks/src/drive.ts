@@ -92,6 +92,39 @@ export function playerLateral(right: number): number {
   return -right;
 }
 
+/** Zero the weaker axis when one direction is clearly dominant, so a straight push stays straight. */
+export function snapCardinal(x: number, y: number): { x: number; y: number } {
+  const ax = Math.abs(x);
+  const ay = Math.abs(y);
+  if (ax < 0.14 && ay < 0.14) return { x: 0, y: 0 };
+  if (ax >= ay * 1.75) return { x, y: 0 };
+  if (ay >= ax * 1.75) return { x: 0, y };
+  return { x, y };
+}
+
+/**
+ * Stick space: +x is right, +y is screen-down.
+ * Returns the same sx/sy the keyboard uses before `playerLateral` (right = +sx, forward = +sy).
+ */
+export function stickToAxes(nx: number, ny: number): { sx: number; sy: number } {
+  const snapped = snapCardinal(nx, ny);
+  return { sx: snapped.x, sy: -snapped.y };
+}
+
+/** Shared by the keyboard and the stick. `sx` +1 is right / D, `sy` +1 is forward / W. */
+export function playerOrder(
+  style: DriveStyle,
+  hullYaw: number,
+  camYaw: number,
+  sx: number,
+  sy: number,
+): { throttle: number; steer: number; follow: boolean } {
+  const lateral = playerLateral(sx);
+  if (style === "classic") return { ...hullDrive(lateral, sy), follow: false };
+  if (style === "world") return { ...worldDrive(hullYaw, lateral, sy), follow: true };
+  return { ...cameraDrive(camYaw, hullYaw, lateral, sy), follow: true };
+}
+
 /** Pull the shared aim onto a locked tank. Fast enough to track, not a one-frame snap. */
 export function trackTarget(
   yaw: number,

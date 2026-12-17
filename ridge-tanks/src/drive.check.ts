@@ -1,4 +1,4 @@
-import { LOCK_ACQUIRE, LOCK_HOLD, aimError, cameraDrive, followHull, hullDrive, playerLateral, readDriveStyle, trackTarget, worldDrive } from "./drive";
+import { LOCK_ACQUIRE, LOCK_HOLD, aimError, cameraDrive, followHull, hullDrive, playerLateral, playerOrder, readDriveStyle, stickToAxes, trackTarget, worldDrive, type DriveStyle } from "./drive";
 
 function assert(cond: boolean, msg: string): void {
   if (!cond) throw new Error(msg);
@@ -35,6 +35,27 @@ assert(straight.throttle > 0.9 && Math.abs(straight.steer) < 0.05, "forward alon
 const wide = cameraDrive(0, 0.7, 0, 1);
 assert(wide.steer === -1, "a modest heading error already asks for a full turn");
 assert(wide.throttle > 0.65 && wide.throttle < straight.throttle, "the hull still moves while it catches the reticle");
+
+function sameOrder(a: { throttle: number; steer: number; follow: boolean }, b: { throttle: number; steer: number; follow: boolean }): boolean {
+  return a.throttle === b.throttle && a.steer === b.steer && a.follow === b.follow;
+}
+const stickUp = stickToAxes(0, -1);
+const stickDown = stickToAxes(0, 1);
+const stickLeft = stickToAxes(-1, 0);
+const stickRight = stickToAxes(1, 0);
+assert(stickUp.sx === 0 && stickUp.sy === 1, "stick up is W");
+assert(stickDown.sx === 0 && stickDown.sy === -1, "stick down is S");
+assert(stickLeft.sx === -1 && stickLeft.sy === 0, "stick left is A");
+assert(stickRight.sx === 1 && stickRight.sy === 0, "stick right is D");
+const schemes: DriveStyle[] = ["classic", "world", "simple"];
+for (const style of schemes) {
+  const yaw = 0.4;
+  const cam = 1.1;
+  assert(sameOrder(playerOrder(style, yaw, cam, stickUp.sx, stickUp.sy), playerOrder(style, yaw, cam, 0, 1)), `${style} stick up matches W`);
+  assert(sameOrder(playerOrder(style, yaw, cam, stickDown.sx, stickDown.sy), playerOrder(style, yaw, cam, 0, -1)), `${style} stick down matches S`);
+  assert(sameOrder(playerOrder(style, yaw, cam, stickLeft.sx, stickLeft.sy), playerOrder(style, yaw, cam, -1, 0)), `${style} stick left matches A`);
+  assert(sameOrder(playerOrder(style, yaw, cam, stickRight.sx, stickRight.sy), playerOrder(style, yaw, cam, 1, 0)), `${style} stick right matches D`);
+}
 
 const classic = hullDrive(playerLateral(-1), 1);
 assert(classic.throttle === 1 && classic.steer === 1, "classic W+A stays forward and yaws screen-left");

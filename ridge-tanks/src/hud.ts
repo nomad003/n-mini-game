@@ -1,6 +1,7 @@
 import type { HitOutcome } from "./armor";
 import { CLASS_ORDER, TANKS, type TankClassId, type TeamId } from "./defs";
 import type { DriveStyle } from "./drive";
+import { stickToAxes } from "./drive";
 import { ASTROCADE } from "./flags";
 import { currentTuning } from "./platform";
 import { loadEnemyCount, readEnemyCount, saveEnemyCount } from "./practice";
@@ -16,20 +17,8 @@ function hit(rect: DOMRect, x: number, y: number, slop: number): boolean {
   return x >= rect.left - slop && x <= rect.right + slop && y >= rect.top - slop && y <= rect.bottom + slop;
 }
 
-function clampStick(value: number): number {
-  const shaped = Math.max(-1, Math.min(1, value / 0.78));
-  return Math.abs(shaped) < 0.08 ? 0 : shaped;
-}
-
 function escapeHtml(text: string): string {
   return text.replace(/[&<>]/g, (ch) => (ch === "&" ? "&amp;" : ch === "<" ? "&lt;" : "&gt;"));
-}
-
-function arcLabel(arc: number): string {
-  const half = Math.round((arc * 180) / Math.PI);
-  if (half >= 179) return "炮塔可独立全周旋转";
-  if (half >= 50) return `前方射界 ${half * 2}°`;
-  return `炮塔射界 ±${half}°`;
 }
 
 interface Floater {
@@ -90,8 +79,8 @@ export class Hud {
     this.root.classList.add("in-menu");
     this.root.innerHTML = `
       <section id="menu" class="menu">
-        <div class="menu-sheet">
-          <h1>脊线坦克</h1>
+        <h1 class="menu-title">脊线坦克</h1>
+        <div class="menu-dock">
           <div class="cards" id="cards"></div>
           <div class="enemy-count" id="enemy-count">
             <span>敌人数量</span>
@@ -118,9 +107,16 @@ export class Hud {
           </div>
         </div>
       </section>
-      <button id="mute" class="ghost mute" type="button">声音 开</button>
-      <button id="aim-toggle" class="ghost aim-chip" type="button">锁定 开</button>
       <section id="hud" class="hud hidden">
+        <div id="topbar">
+          <div id="player-panel" class="panel"></div>
+          <p id="match-clock"></p>
+          <div id="top-actions">
+            <button id="view-touch" class="touch-btn mini view" type="button">俯视</button>
+            <button id="pause-touch" class="touch-btn mini" type="button">暂停</button>
+            <button id="mute" class="ghost mute" type="button">声音</button>
+          </div>
+        </div>
         <div id="vignette"></div>
         <div id="hit-dir"><span></span></div>
         <div class="crosshair" id="crosshair">
@@ -135,27 +131,30 @@ export class Hud {
         <div id="lock-mark" class="hidden"></div>
         <div id="pen-hint" class="hidden"></div>
         <div id="hit-banner"></div>
-        <div id="readout"></div>
+        <div id="readout"><div class="readout-full"></div><div class="readout-short"></div></div>
         <div id="callout-out" class="callout"></div>
         <div id="callout-in" class="callout incoming"></div>
         <div id="sight"></div>
-        <div id="player-panel" class="panel"></div>
         <div id="roster" class="roster"></div>
         <div id="log"></div>
         <canvas id="mini" width="200" height="200"></canvas>
         <div id="world-bars"></div>
         <div id="floaters"></div>
-        <p id="match-clock"></p>
         <p id="focus-note" class="hidden">点击画面继续操作</p>
         <p id="hint">WASD 和摇杆沿车头，左右转向。瞄到敌人会锁住，拖开就松开</p>
         <div id="touch" class="touch hidden">
           <div id="look" class="look"></div>
-          <div id="stick" class="stick"><div id="stick-nub" class="nub"></div></div>
+          <div id="stick" class="stick">
+            <span class="stick-arrow up">▲</span>
+            <span class="stick-arrow down">▼</span>
+            <span class="stick-arrow left">◀</span>
+            <span class="stick-arrow right">▶</span>
+            <div id="stick-nub" class="nub"></div>
+          </div>
           <button id="zoom-touch" class="touch-btn zoom" type="button">瞄准</button>
           <button id="fire-touch" class="touch-btn fire" type="button">开火</button>
-          <button id="pause-touch" class="touch-btn mini" type="button">暂停</button>
-          <button id="view-touch" class="touch-btn mini view" type="button">俯视</button>
         </div>
+        <button id="aim-toggle" class="ghost aim-chip" type="button">锁定</button>
         <div id="pause" class="pause hidden">
           <div class="pause-card">
             <button id="resume" class="start" type="button">继续</button>
@@ -304,8 +303,7 @@ export class Hud {
 
   setAutoAim(on: boolean): void {
     this.autoAimOn = on;
-    const label = on ? "锁定 开" : "锁定 关";
-    this.byId("aim-toggle").textContent = label;
+    this.byId("aim-toggle").textContent = on ? "锁开" : "锁关";
     this.byId("aim-toggle").classList.toggle("on", on);
     this.byId("auto-aim").textContent = on ? "自动瞄准 开" : "自动瞄准 关";
   }
@@ -471,11 +469,14 @@ export class Hud {
   }
 
   setMuted(muted: boolean): void {
-    this.byId("mute").textContent = muted ? "声音 关" : "声音 开";
+    this.byId("mute").textContent = muted ? "静音" : "声音";
   }
 
-  setReadout(text: string): void {
-    this.byId("readout").textContent = text;
+  setReadout(text: string, short = ""): void {
+    const full = this.root.querySelector<HTMLElement>(".readout-full");
+    const brief = this.root.querySelector<HTMLElement>(".readout-short");
+    if (full) full.textContent = text;
+    if (brief) brief.textContent = short;
     const cross = this.byId("crosshair");
     cross.classList.toggle("aim-pen", text.includes("击穿") && !text.includes("未击穿"));
     cross.classList.toggle("aim-block", text.includes("未击穿"));
@@ -509,7 +510,9 @@ export class Hud {
   }
 
   setLog(lines: string[]): void {
-    this.byId("log").innerHTML = lines
+    const narrow = window.matchMedia("(max-width: 640px)").matches;
+    const shown = narrow ? lines.slice(0, 2) : lines;
+    this.byId("log").innerHTML = shown
       .map((line) => {
         const kind = line.includes("跳弹") ? "bounce" : line.includes("未击穿") ? "block" : line.includes("击穿") ? "pen" : "";
         return `<div class="${kind}">${escapeHtml(line)}</div>`;
@@ -666,16 +669,8 @@ export class Hud {
       button.className = `card${id === this.selected ? " selected" : ""}`;
       button.dataset.cls = id;
       button.innerHTML = `
-        <div class="card-role">${def.role}</div>
         <div class="card-name">${def.name}</div>
-        <p>${def.blurb}</p>
-        <ul>
-          <li>生命 ${def.hp}</li>
-          <li>车体装甲 ${def.armor.hullFront} / ${def.armor.hullSide}</li>
-          <li>穿深 ${def.penetration} · 伤害 ${def.damage}</li>
-          <li>装填 ${def.reload.toFixed(1)} 秒 · 极速 ${def.topSpeed}</li>
-          <li>${arcLabel(def.arc)}</li>
-        </ul>
+        <p>${id === "heavy" ? "厚甲慢" : id === "medium" ? "轻快" : "高穿深"}</p>
       `;
       button.addEventListener("click", () => this.select(id));
       host.appendChild(button);
@@ -864,7 +859,8 @@ export class Hud {
     this.touch.steer = 0;
   }
 
-  private moveStick(x: number, y: number, stick: DOMRect, nub: HTMLElement): void {
+  private moveStick(x: number, y: number, _stick: DOMRect, nub: HTMLElement): void {
+    const stick = this.byId("stick").getBoundingClientRect();
     const originX = stick.left + stick.width / 2;
     const originY = stick.top + stick.height / 2;
     const max = Math.min(stick.width, stick.height) * 0.42;
@@ -875,11 +871,9 @@ export class Hud {
     const cx = dx * scale;
     const cy = dy * scale;
     nub.style.transform = `translate(${cx}px, ${cy}px)`;
-    const nx = cx / max;
-    const ny = cy / max;
-    const dead = 0.12;
-    this.touch.steer = Math.abs(nx) < dead ? 0 : clampStick(nx);
-    this.touch.throttle = Math.abs(ny) < dead ? 0 : clampStick(-ny);
+    const axes = stickToAxes(cx / max, cy / max);
+    this.touch.steer = axes.sx;
+    this.touch.throttle = axes.sy;
   }
 
   private buildMiniBg(): HTMLCanvasElement {

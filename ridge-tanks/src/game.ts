@@ -11,7 +11,7 @@ import {
 } from "./defs";
 import { SparkField, Shell } from "./fx";
 import { Hud, type MatchResult } from "./hud";
-import { LOCK_ACQUIRE, LOCK_HOLD, aimError, cameraDrive, hullDrive, loadAutoAim, loadDriveStyle, playerLateral, saveAutoAim, saveDriveStyle, trackTarget, worldDrive, type DriveStyle } from "./drive";
+import { LOCK_ACQUIRE, LOCK_HOLD, aimError, loadAutoAim, loadDriveStyle, playerOrder, saveAutoAim, saveDriveStyle, trackTarget, type DriveStyle } from "./drive";
 import { isMovementCode, movementCode } from "./keys";
 import { clamp } from "./math";
 import { OBSTACLES, SPAWNS, damageCover, pointBlocked, terrainHeight } from "./terrain";
@@ -28,6 +28,7 @@ import {
 } from "./net";
 import { World } from "./world";
 import { closeAudio, isMuted, playBlock, playBounce, playCoverBreak, playCoverHit, playDeath, playFire, playPen, playReady, setEngine, toggleMuted, unlockAudio } from "./audio";
+import { chaseBreath, chaseFrame, type ChaseFrame } from "./camera";
 import { Subscriptions, browserStore, currentTuning, deadline, hostLib, hostLog, matchScore, previewResult, publishResult, pulseHaptic } from "./platform";
 
 interface RayHit {
@@ -66,7 +67,6 @@ const PLAYER_HIT_PAD = 0.38;
 /** Inside this error the shell follows the crosshair instead of the lagging barrel. */
 const AIM_FOLLOW_RAD = (8 * Math.PI) / 180;
 const BASE_FOV = 66;
-const ZOOM_FOV = 22;
 const MATCH_SECONDS = 240;
 const KILL_GOAL = 5;
 
@@ -99,9 +99,14 @@ export class Game {
   private result: MatchResult | null = null;
   private ending = 0;
   private menuTime = 0;
+  private preview: Tank | null = null;
+  private readonly menuEye = new THREE.Vector3();
+  private readonly menuLook = new THREE.Vector3();
+  private camBlend = 1;
   private camYaw = 0;
   private camPitch = -0.12;
   private readonly camPivot = new THREE.Vector3();
+  private readonly camVel = new THREE.Vector3();
   private camDist = 9.2;
   private readonly camKick = new THREE.Vector3();
   private camSmoothReady = false;
@@ -395,7 +400,10 @@ export class Game {
 
   private updatePresentation(dt: number): void {
     const zoomed = !this.overhead && this.phase === "play" && (this.zoomHold || this.zoomLatched);
-    const target = zoomed ? ZOOM_FOV : BASE_FOV;
+    const speedRatio = this.chaseSpeedRatio();
+    const frame = chaseFrame(this.camera.aspect || 1.6);
+    const breath = chaseBreath(frame, this.overhead || zoomed ? 0 : speedRatio, this.reducedMotion || this.overhead || zoomed);
+    const target = zoomed ? frame.zoomFov : breath.fov;
     this.zoomFov += (target - this.zoomFov) * (1 - Math.exp(-dt * 14));
     if (Math.abs(this.camera.fov - this.zoomFov) > 0.05) {
       this.camera.fov = this.zoomFov;
@@ -417,9 +425,9 @@ export class Game {
     this.updatePresentation(dt);
     if (this.phase === "menu") {
       this.menuTime += dt;
-      const ang = this.menuTime * 0.07;
-      this.camera.position.set(Math.sin(ang) * 42, 18 + Math.sin(this.menuTime * 0.23) * 1.6, Math.cos(ang) * 34);
-      this.camera.lookAt(0, 2.4, 0);
+      this.ensurePreview(this.hud.selected);
+      this.posePreview();
+      this.placeMenuCamera();
       this.renderer.render(this.scene, this.camera);
       return;
     }
@@ -489,7 +497,8 @@ export class Game {
     const player = this.player;
     if (!player) return;
 
-    const aimScale = this.zoomHold || this.zoomLatched ? ZOOM_FOV / BASE_FOV : 1;
+    const framed = chaseFrame(this.camera.aspect || 1.6);
+    const aimScale = this.zoomHold || this.zoomLatched ? framed.zoomFov / framed.fov : 1;
     this.applyLook(player, dt, aimScale);
     const move = this.moveInput(player);
     const throttle = move.throttle;
@@ -622,6 +631,7 @@ export class Game {
     this.fireEdge = false;
     this.keys.clear();
     this.phase = "play";
+    this.camBlend = 0;
     this.placeCamera(0);
     this.hud.showPlay();
     this.clock.getDelta();
@@ -771,6 +781,7 @@ export class Game {
     this.fireEdge = false;
     this.keys.clear();
     this.phase = "play";
+    this.camBlend = 0;
     this.placeCamera(0);
     this.hud.showBegin("hidden");
     this.hud.showPlay();
@@ -1215,7 +1226,8 @@ export class Game {
       { name: player.displayName, hp: player.hp, max: player.maxHp, alive: player.alive, self: true },
       ...foes.map((enemy) => ({ name: enemy.displayName, hp: enemy.hp, max: enemy.def.hp, alive: enemy.alive })),
     ]);
-    this.hud.setReadout(this.readout(player));
+    const readout = this.readout(player);
+    this.hud.setReadout(readout.full, readout.short);
     this.hud.setPenHint(this.penHint(player));
     this.hud.setLock(this.lockMark());
     this.hud.setLog(this.log);
@@ -1228,7 +1240,7 @@ export class Game {
     this.hud.placeFloaters((x, y, z) => this.project(x, y, z));
   }
 
-  private readout(player: Tank): string {
+  private readout(player: Tank): { full: string; short: string } {
     this.shotDirection(player, _barrel);
     player.muzzlePosition(_muzzle);
     const hit = this.raycast(_muzzle, _barrel, 170, player, 0, PLAYER_HIT_PAD);
@@ -1252,7 +1264,16 @@ export class Game {
       lines.push(`穿深 ${player.def.penetration} · ${outcomeLabel(result.outcome)}`);
     } else if (hit?.kind === "obstacle") lines.push("弹着点 · 掩体");
     else lines.push("弹着点 · 地面");
-    return lines.join("\n");
+    let short = `${range}米`;
+    if (hit?.kind === "tank" && hit.tank && hit.plate && hit.tank.alive) {
+      const word = lines[lines.length - 1].includes("击穿") && !lines[lines.length - 1].includes("未击穿")
+        ? "可穿"
+        : lines[lines.length - 1].includes("跳弹")
+          ? "难穿"
+          : "吃力";
+      short = `${hit.tank.displayName} · ${range}米 · ${word}`;
+    } else if (hit?.kind === "obstacle") short = `${range}米 · 掩体`;
+    return { full: lines.join("\n"), short };
   }
 
   private penHint(player: Tank): { text: string; kind: string } | null {
@@ -1435,7 +1456,7 @@ export class Game {
     player.outOfArc = false;
   }
 
-  /** Default is hull-relative. Reticle and map-north stay optional. */
+  /** Default is hull-relative. Reticle and map-north stay optional. Stick axes match these keys. */
   private moveInput(player: Tank): { throttle: number; steer: number; follow: boolean } {
     const keyboard = this.keys.has("KeyW") || this.keys.has("KeyA") || this.keys.has("KeyS") || this.keys.has("KeyD");
     let sx = 0;
@@ -1449,10 +1470,20 @@ export class Game {
       sx = this.hud.touch.steer;
       sy = this.hud.touch.throttle;
     }
-    sx = playerLateral(sx);
-    if (this.driveStyle === "classic") return { ...hullDrive(sx, sy), follow: false };
-    if (this.driveStyle === "world") return { ...worldDrive(player.hullYaw, sx, sy), follow: true };
-    return { ...cameraDrive(this.camYaw, player.hullYaw, sx, sy), follow: true };
+    return playerOrder(this.driveStyle, player.hullYaw, this.camYaw, sx, sy);
+  }
+
+  private chaseSpeedRatio(): number {
+    const player = this.player;
+    if (!player || !player.alive || this.phase !== "play") return 0;
+    const top = Math.max(0.5, player.def.topSpeed * player.speedScale);
+    return clamp(player.speed / top, -1, 1);
+  }
+
+  private chaseNow(zoomed: boolean): ChaseFrame {
+    const frame = chaseFrame(this.camera.aspect || 1.6);
+    const calm = this.reducedMotion || this.overhead || zoomed;
+    return chaseBreath(frame, calm ? 0 : this.chaseSpeedRatio(), calm);
   }
 
   private lookDirection(out: THREE.Vector3): THREE.Vector3 {
@@ -1484,24 +1515,36 @@ export class Game {
     const py = this.player.position.y;
     const pz = this.player.position.z;
     this.lookDirection(_look);
-    _aim.set(px, py + 2.05, pz);
-    if (!this.camSmoothReady || dt <= 0) {
+    const zoomed = this.phase === "play" && (this.zoomHold || this.zoomLatched);
+    const frame = this.chaseNow(zoomed);
+    _aim.set(px, py + frame.pivotLift, pz);
+    const flat = Math.hypot(_look.x, _look.z);
+    if (frame.lead > 0 && flat > 0.05) {
+      _aim.x += (_look.x / flat) * frame.lead;
+      _aim.z += (_look.z / flat) * frame.lead;
+    }
+    if (!this.camSmoothReady || dt <= 0 || this.reducedMotion) {
       this.camPivot.copy(_aim);
-      this.camDist = 9.2;
+      this.camVel.set(0, 0, 0);
       this.camSmoothReady = true;
     } else {
-      this.camPivot.lerp(_aim, 1 - Math.exp(-dt * 28));
+      const omega = 12;
+      _proj.copy(_aim).sub(this.camPivot).multiplyScalar(omega * omega);
+      _proj.addScaledVector(this.camVel, -2 * omega);
+      this.camVel.addScaledVector(_proj, dt);
+      this.camPivot.addScaledVector(this.camVel, dt);
     }
-    _proj.copy(this.camPivot).addScaledVector(_look, -9.2);
-    _proj.y += 1.15;
+    _proj.copy(this.camPivot).addScaledVector(_look, -frame.distance);
+    _proj.y += frame.height;
     _shot.copy(_proj).sub(this.camPivot);
     const backLen = _shot.length();
     if (backLen > 0.001) _shot.multiplyScalar(1 / backLen);
     const blocked = backLen > 0.001 ? this.world.rayStatic(this.camPivot, _shot, backLen) : null;
     let desired = backLen;
     if (blocked && blocked.distance < backLen - 0.25) desired = Math.max(1.8, blocked.distance - 0.45);
-    const distRate = desired < this.camDist ? 16 : 6.5;
-    if (dt > 0) this.camDist += (desired - this.camDist) * (1 - Math.exp(-dt * distRate));
+    const distRate = desired < this.camDist ? 8 : 5.5;
+    if (dt <= 0) this.camDist = desired;
+    else this.camDist += (desired - this.camDist) * (1 - Math.exp(-dt * distRate));
     this.camera.position.copy(this.camPivot).addScaledVector(_shot, this.camDist);
     this.keepCameraClear();
     if (!this.reducedMotion && this.camKick.lengthSq() > 1e-8) {
@@ -1511,11 +1554,52 @@ export class Game {
         this.camera.position.addScaledVector(_right, this.camKick.x);
       }
       this.camera.position.y += this.camKick.y;
-      const decay = Math.exp(-dt * 14);
+      const decay = Math.exp(-dt * 9);
       this.camKick.multiplyScalar(decay);
     }
     this.lookDirection(_look);
-    this.camera.lookAt(_forward.copy(this.camera.position).add(_look));
+    _forward.copy(this.camera.position);
+    _basis.copy(_forward).add(_look);
+    if (this.camBlend < 1) {
+      this.camBlend = Math.min(1, this.camBlend + (dt <= 0 ? 0 : dt * 1.8));
+      const t = this.camBlend * this.camBlend * (3 - 2 * this.camBlend);
+      this.camera.position.lerpVectors(this.menuEye, _forward, t);
+      _aim.lerpVectors(this.menuLook, _basis, t);
+      this.camera.lookAt(_aim);
+      return;
+    }
+    this.camera.lookAt(_basis);
+  }
+
+  private ensurePreview(id: TankClassId): void {
+    if (this.preview?.def.id === id) return;
+    this.preview?.dispose(this.scene);
+    const tank = new Tank(TANKS[id], "player");
+    tank.spawn(0, 0, 0.55);
+    this.scene.add(tank.root);
+    this.preview = tank;
+  }
+
+  private posePreview(): void {
+    const tank = this.preview;
+    if (!tank) return;
+    tank.hullYaw = 0.45 + Math.sin(this.menuTime * 0.45) * 0.28;
+    tank.localYaw = Math.sin(this.menuTime * 0.3) * 0.18;
+    tank.refreshPose();
+  }
+
+  private placeMenuCamera(): void {
+    const aspect = this.camera.aspect || 1;
+    const portrait = aspect < 0.9;
+    const frame = chaseFrame(aspect);
+    this.camera.fov = frame.fov;
+    this.zoomFov = frame.fov;
+    this.camera.updateProjectionMatrix();
+    this.camera.up.set(0, 1, 0);
+    this.menuEye.set(portrait ? 7.2 : 9.5, portrait ? 4.6 : 4.4, portrait ? -10.5 : -12);
+    this.menuLook.set(0, portrait ? 2.15 : 1.35, 0);
+    this.camera.position.copy(this.menuEye);
+    this.camera.lookAt(this.menuLook);
   }
 
   /** North-up view of the whole arena. Yaw stays fixed; only the gun turns. */
@@ -1614,6 +1698,8 @@ export class Game {
   }
 
   private clearMatch(): void {
+    this.preview?.dispose(this.scene);
+    this.preview = null;
     this.player?.dispose(this.scene);
     for (const foe of this.practice) foe.tank.dispose(this.scene);
     this.practice.length = 0;
